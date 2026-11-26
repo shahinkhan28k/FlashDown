@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.flashdown.app",
+      "sha256_cert_fingerprints": [
+        "B5:6D:5B:3E:11:03:DC:4F:A1:31:70:B1:18:A7:FD:09:B4:3E:48:AF:F3:38:6C:63:0B:9E:BF:5A:60:05:1E:DF"
+      ]
+    }
+  }
+]

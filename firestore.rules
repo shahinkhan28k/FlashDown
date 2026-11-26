@@ -1,0 +1,235 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'shahinkhan28r@gmail.com'
+      );
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'theme', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'photoURL',
+          'wifiOnly', 'mobileDataWarning', 'maxConcurrentDownloads',
+          'defaultVideoQuality', 'defaultAudioQuality',
+          'autoDetectClipboard', 'autoDownloadSharedLinks',
+          'theme', 'language', 'notificationsEnabled',
+          'createdAt', 'updatedAt'
+        ])
+        && data.uid is string
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.email is string
+        && data.email.size() >= 3 && data.email.size() <= 200
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120))
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && (!('wifiOnly' in data) || data.wifiOnly is bool)
+        && (!('mobileDataWarning' in data) || data.mobileDataWarning is bool)
+        && (!('maxConcurrentDownloads' in data) || (data.maxConcurrentDownloads is int && data.maxConcurrentDownloads >= 1 && data.maxConcurrentDownloads <= 6))
+        && (!('defaultVideoQuality' in data) || data.defaultVideoQuality in ['144p', '240p', '360p', '480p', '720p', '1080p', '1440p', '2160p'])
+        && (!('defaultAudioQuality' in data) || data.defaultAudioQuality in ['128kbps', '192kbps', '320kbps', 'lossless'])
+        && (!('autoDetectClipboard' in data) || data.autoDetectClipboard is bool)
+        && (!('autoDownloadSharedLinks' in data) || data.autoDownloadSharedLinks is bool)
+        && data.theme in ['dark', 'light', 'system']
+        && (!('language' in data) || (data.language is string && data.language.size() <= 16))
+        && (!('notificationsEnabled' in data) || data.notificationsEnabled is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDownloadRecord(data, userId, downloadId) {
+      return data.keys().hasAll(['id', 'userId', 'title', 'url', 'platform', 'format', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'userId', 'title', 'url', 'platform', 'format', 'quality',
+          'mimeType', 'sizeBytes', 'durationSec', 'thumbnailUrl',
+          'status', 'isFavorite', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string
+        && isValidId(data.id)
+        && data.id == downloadId
+        && data.userId is string
+        && isValidId(data.userId)
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && data.title is string
+        && data.title.size() >= 1 && data.title.size() <= 240
+        && data.url is string
+        && data.url.size() >= 1 && data.url.size() <= 2048
+        && data.platform in [
+          'youtube', 'facebook', 'instagram', 'tiktok', 'twitter',
+          'soundcloud', 'whatsapp', 'pinterest', 'kwai', 'threads',
+          'snapchat', 'dailymotion', 'direct'
+        ]
+        && data.format is string
+        && data.format.size() >= 1 && data.format.size() <= 24
+        && (!('quality' in data) || (data.quality is string && data.quality.size() <= 32))
+        && (!('mimeType' in data) || (data.mimeType is string && data.mimeType.size() <= 100))
+        && (!('sizeBytes' in data) || (data.sizeBytes is int && data.sizeBytes >= 0 && data.sizeBytes <= 10737418240))
+        && (!('durationSec' in data) || (data.durationSec is int && data.durationSec >= 0 && data.durationSec <= 86400))
+        && (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 1024))
+        && data.status in ['completed', 'paused', 'failed', 'canceled']
+        && (!('isFavorite' in data) || data.isFavorite is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlaylistRecord(data, userId, playlistId) {
+      return data.keys().hasAll(['id', 'userId', 'name', 'itemIds', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'userId', 'name', 'itemIds', 'createdAt', 'updatedAt'])
+        && data.id is string
+        && isValidId(data.id)
+        && data.id == playlistId
+        && data.userId is string
+        && isValidId(data.userId)
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && data.name is string
+        && data.name.size() >= 1 && data.name.size() <= 80
+        && data.itemIds is list
+        && data.itemIds.size() <= 100
+        && (data.itemIds.size() == 0 || (data.itemIds[0] is string && data.itemIds[0].size() <= 128))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAppConfig(data) {
+      return data.keys().hasAll(['maintenanceMode', 'rateLimitPerMinute', 'maxFileSizeMb', 'updatedAt'])
+        && data.keys().hasOnly(['maintenanceMode', 'rateLimitPerMinute', 'maxFileSizeMb', 'updatedBy', 'updatedAt'])
+        && data.maintenanceMode is bool
+        && data.rateLimitPerMinute is int && data.rateLimitPerMinute >= 5 && data.rateLimitPerMinute <= 1000
+        && data.maxFileSizeMb is int && data.maxFileSizeMb >= 10 && data.maxFileSizeMb <= 2048
+        && (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 128))
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && (isOwner(userId) || isAdmin())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'photoURL', 'wifiOnly', 'mobileDataWarning',
+          'maxConcurrentDownloads', 'defaultVideoQuality', 'defaultAudioQuality',
+          'autoDetectClipboard', 'autoDownloadSharedLinks',
+          'theme', 'language', 'notificationsEnabled', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+
+      match /downloads/{downloadId} {
+        allow get: if isValidId(userId) && isValidId(downloadId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && isOwner(userId) && existing().userId == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && isValidId(downloadId)
+          && isOwner(userId)
+          && isValidDownloadRecord(incoming(), userId, downloadId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isValidId(userId)
+          && isValidId(downloadId)
+          && isValidDownloadRecord(incoming(), userId, downloadId)
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (
+              isOwner(userId) && (
+                incoming().diff(existing()).affectedKeys().hasOnly(['isFavorite', 'updatedAt']) ||
+                (existing().status != 'completed' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'sizeBytes', 'updatedAt']))
+              )
+            )
+          );
+
+        allow delete: if isValidId(userId) && isValidId(downloadId) && (isOwner(userId) || isAdmin());
+      }
+
+      match /playlists/{playlistId} {
+        allow get: if isValidId(userId) && isValidId(playlistId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && isOwner(userId) && existing().userId == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && isValidId(playlistId)
+          && isOwner(userId)
+          && isValidPlaylistRecord(incoming(), userId, playlistId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isValidId(userId)
+          && isValidId(playlistId)
+          && isValidPlaylistRecord(incoming(), userId, playlistId)
+          && (isOwner(userId) || isAdmin())
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'itemIds', 'updatedAt']);
+
+        allow delete: if isValidId(userId) && isValidId(playlistId) && (isOwner(userId) || isAdmin());
+      }
+    }
+
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if false;
+      allow write: if false;
+    }
+
+    match /appConfig/{configId} {
+      allow get: if isValidId(configId);
+      allow list: if false;
+      allow create, update: if isValidId(configId)
+        && isAdmin()
+        && isValidAppConfig(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+  }
+}

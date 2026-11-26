@@ -1,0 +1,6 @@
+{
+  "name": "FlashDown",
+  "description": "High-speed multi-platform media downloader, offline media player, and PWA Share Target utility.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
